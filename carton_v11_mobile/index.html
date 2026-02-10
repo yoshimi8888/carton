@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>カートン梱包最適化 v16.8</title>
+    <!-- 画像生成用ライブラリ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        /* === デザイン設定 (共通) === */
+        body { 
+            font-family: "Helvetica Neue", Arial, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            background-color: #f0f2f5; 
+            color: #333;
+        }
+        
+        h1 { font-size: 1.5rem; margin: 0 0 20px 0; }
+        h2 { font-size: 1.1rem; border-bottom: 2px solid #ddd; padding-bottom: 5px; margin: 0 0 15px 0; }
+        h3 { font-size: 0.95rem; color: #555; margin: 15px 0 5px 0; font-weight: bold; }
+
+        #mainView { display: block; }
+        
+        /* 詳細画面 */
+        #detailView { 
+            display: none; 
+            background: white; 
+            padding: 20px; 
+            border-radius: 0; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); 
+            max-width: 600px; 
+            margin: 0 auto; 
+        }
+
+        .container { display: flex; flex-direction: column; gap: 20px; }
+        @media (min-width: 768px) {
+            .container { flex-direction: row; align-items: flex-start; }
+            .input-group { flex: 1; min-width: 350px; }
+            .output-group { flex: 2; min-width: 0; }
+        }
+
+        .input-group, .output-group { 
+            background: white; padding: 20px; border-radius: 12px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); box-sizing: border-box; 
+        }
+
+        .input-row { display: flex; gap: 10px; margin-bottom: 5px; }
+        .input-item { flex: 1; text-align: center; }
+        .input-item label { display: block; font-size: 0.85rem; font-weight: bold; margin-bottom: 5px; color: #555; }
+        .input-item input { width: 100%; padding: 10px; text-align: center; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; box-sizing: border-box; }
+        .input-text-left { text-align: left !important; text-transform: uppercase; }
+
+        .qty-row { margin-bottom: 20px; margin-top: 15px; }
+        .qty-row label { display: block; font-size: 0.9rem; font-weight: bold; margin-bottom: 5px; }
+        .qty-row input { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+
+        button { 
+            width: 100%; padding: 15px; 
+            background-color: #007bff; color: white; border: none; border-radius: 8px; 
+            font-size: 18px; font-weight: bold; cursor: pointer; 
+            box-shadow: 0 4px 6px rgba(0,123,255,0.2);
+            transition: 0.2s; margin-top: 20px;
+        }
+        button:hover { background-color: #0056b3; }
+
+        /* 結果カード */
+        #resultList { display: flex; flex-direction: column; gap: 15px; }
+        .result-card { border: 1px solid #eee; border-radius: 8px; padding: 15px; background-color: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #f5f5f5; padding-bottom: 8px; }
+        
+        .vol-header-text { font-size: 0.9rem; color: #444; }
+        .vol-header-text b { font-weight: 800; color: #222; font-size: 1.05em; }
+
+        .card-info { margin-bottom: 15px; }
+        
+        .measure-row { display: flex; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+        .dh-row { margin-top: 6px; margin-bottom: 8px; }
+
+        .measure-label { font-size: 0.8rem; color: #333; margin-right: 4px; font-weight: bold; }
+        .measure-val { font-size: 1.5rem; font-weight: 800; color: #222; letter-spacing: -0.5px; }
+        .measure-x { color: #333; font-size: 1rem; margin: 0 6px; }
+        .measure-unit { font-size: 0.9rem; color: #333; margin-left: 2px; font-weight: bold; }
+        
+        .dh-tag { background-color: #eee; color: #555; font-size: 0.85rem; font-weight: bold; padding: 3px 8px; border-radius: 4px; }
+
+        .card-visuals { display: flex; justify-content: space-around; align-items: center; background: #fafafa; border-radius: 6px; padding: 15px 0; margin-bottom: 15px; }
+        .visual-item { text-align: center; width: 48%; }
+        .visual-label { font-size: 0.8rem; color: #333; margin-bottom: 5px; display: block; }
+        .select-btn { background-color: #28a745; margin-top: 0; padding: 10px; font-size: 1rem; }
+        .select-btn:hover { background-color: #218838; }
+        
+        .tag { display: inline-block; padding: 4px 8px; font-size: 0.8em; border-radius: 4px; color: white; margin-right: 3px; }
+        .tag-ok { background-color: #28a745; }
+        .tag-ng { background-color: #dc3545; }
+        .tag-rec { background-color: #fd7e14; }
+        .tag-rot { background-color: #d63384; }
+
+        /* === 詳細画面 (Compact Style) === */
+        
+        .detail-header-title { 
+            font-size: clamp(10px, 3.5vw, 15px); 
+            font-weight: bold; 
+            color: #888; 
+            text-align: center; 
+            margin-bottom: 10px; 
+            letter-spacing: 0.5px;
+            white-space: nowrap; 
+        }
+
+        .detail-code-text { text-align: center; font-size: 2.0rem; font-weight: 900; color: #222; padding: 0 0 10px 0; line-height: 1.1; letter-spacing: -0.5px; }
+        .detail-section { margin-bottom: 8px; }
+        .detail-label { font-size: 0.75rem; font-weight: bold; color: #444; background-color: #e9ecef; padding: 4px 10px; border-radius: 4px; display: block; margin-bottom: 4px; }
+        .detail-value-box { text-align: left; padding: 0 8px; }
+        .detail-row-text { display: block; font-size: 0.95rem; color: #333; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .detail-row-text + .detail-row-text { margin-top: 2px; }
+
+        /* ② ラベル文字（W,D,H,縦,横など）を大きく・黒く */
+        .lbl-sm { 
+            font-size: 0.9em;  /* サイズアップ */
+            color: #222;       /* 黒字に変更 */
+            font-weight: bold; 
+            margin-right: 2px; 
+        }
+        
+        /* 数字（青色） */
+        .num-blue { 
+            color: #007bff; 
+            font-weight: 800; 
+            font-size: 1.2em; /* 数字も少しバランスとって大きく */
+            margin: 0 1px; 
+        }
+
+        /* 単位（mmなど）も大きく・黒く */
+        .unit-sm { 
+            font-size: 0.85em; /* サイズアップ */
+            color: #222;       /* 黒字に変更 */
+            font-weight: bold;
+            margin-left: 2px; 
+        }
+
+        .visual-area-compact { background: white; border: none; margin: 0; justify-content: center; display: flex; align-items: center; padding-top: 5px; }
+
+        .action-area { display: flex; gap: 10px; margin-top: 20px; }
+        .save-btn { background-color: #17a2b8; margin-top: 0; flex: 1; }
+        .save-btn:hover { background-color: #138496; }
+        .back-btn { background-color: #6c757d; margin-top: 0; flex: 1; }
+        .back-btn:hover { background-color: #5a6268; }
+
+        #productPreview { margin-bottom: 20px; text-align: center; border: 2px dashed #ddd; padding: 15px; border-radius: 8px; background-color: #fafafa; }
+        .preview-label { font-size: 0.85em; color: #333; display:block; margin-bottom: 5px; }
+        svg { max-width: 100%; height: auto; display: inline-block; }
+        .orientation-info { font-size: 0.85em; color: #333; background: #eee; padding: 3px 8px; border-radius: 4px; }
+        #saveMsg { font-size: 0.8rem; color: #28a745; float: right; opacity: 0; transition: opacity 0.5s; }
+    </style>
+</head>
+<body>
+
+    <!-- メイン画面 -->
+    <div id="mainView">
+        <h1>📦 梱包最適化 v16.8</h1>
+        
+        <div class="container">
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h2>1. 商品情報 (cm)</h2>
+                    <span id="saveMsg">設定保存済</span>
+                </div>
+                <div class="input-row" style="margin-bottom:15px;">
+                    <div class="input-item">
+                        <label>品番 (大文字)</label>
+                        <input type="text" id="productCode" placeholder="品番を入力" class="input-text-left" 
+                               autocapitalize="characters" autocorrect="off" oninput="saveSettings()">
+                    </div>
+                </div>
+                <div class="input-row">
+                    <div class="input-item">
+                        <label>幅 (cm)</label>
+                        <input type="number" id="prodW" value="10" inputmode="decimal" oninput="handleInput()">
+                    </div>
+                    <div class="input-item">
+                        <label>奥行 (cm)</label>
+                        <input type="number" id="prodD" value="15" inputmode="decimal" oninput="handleInput()">
+                    </div>
+                    <div class="input-item">
+                        <label>高さ (cm)</label>
+                        <input type="number" id="prodH" value="20" inputmode="decimal" oninput="handleInput()">
+                    </div>
+                </div>
+                <div class="qty-row">
+                    <label>1カートンの入数 (個)</label>
+                    <input type="number" id="quantity" value="48" inputmode="decimal" oninput="handleInput()">
+                </div>
+                <div id="productPreview">
+                    <span class="preview-label">商品単体イメージ</span>
+                    <div id="prodSvgContainer"></div>
+                </div>
+
+                <h2 style="margin-top:20px;">2. カートン制約 (cm)</h2>
+                <h3>厚み補正 (仕上がり外寸計算用)</h3>
+                <div class="input-row">
+                    <div class="input-item" style="flex:1;">
+                        <label>補正値 (+cm)</label>
+                        <input type="number" id="margin" value="1.0" step="0.1" inputmode="decimal" oninput="handleInput()">
+                    </div>
+                    <div class="input-item" style="flex:2; text-align:left; display:flex; align-items:center;">
+                        <span style="font-size:0.8rem; color:#666;">※縦横高それぞれに加算</span>
+                    </div>
+                </div>
+                <h3>上限 (最大サイズ)</h3>
+                <div class="input-row">
+                    <div class="input-item"><label>Max 幅</label><input type="number" id="maxW" value="50" inputmode="decimal" oninput="handleInput()"></div>
+                    <div class="input-item"><label>Max 奥</label><input type="number" id="maxD" value="80" inputmode="decimal" oninput="handleInput()"></div>
+                    <div class="input-item"><label>Max 高</label><input type="number" id="maxH" value="50" inputmode="decimal" oninput="handleInput()"></div>
+                </div>
+                <h3>下限 (最小サイズ)</h3>
+                <div class="input-row">
+                    <div class="input-item"><label>Min 幅</label><input type="number" id="minW" value="0" inputmode="decimal" oninput="handleInput()"></div>
+                    <div class="input-item"><label>Min 奥</label><input type="number" id="minD" value="0" inputmode="decimal" oninput="handleInput()"></div>
+                    <div class="input-item"><label>Min 高</label><input type="number" id="minH" value="0" inputmode="decimal" oninput="handleInput()"></div>
+                </div>
+                <button onclick="calculatePatterns()">計算実行</button>
+            </div>
+
+            <div class="output-group">
+                <h2>3. 計算結果 (cm)</h2>
+                <div id="summary" style="margin-bottom:15px; font-weight:bold; font-size:0.95rem; color:#555;">ボタンを押してください</div>
+                <div id="resultList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 詳細（スクショ用）画面 -->
+    <div id="detailView">
+        <!-- ① 日本語を先に変更 -->
+        <div class="detail-header-title">梱包仕様書 / Packaging Specification Sheet</div>
+        
+        <div id="dtCode" class="detail-code-text"></div>
+        <div class="detail-section">
+            <span class="detail-label">インナーサイズ / Inner Packaging size</span>
+            <div class="detail-value-box">
+                <span id="dtInnerSizeJP" class="detail-row-text"></span>
+                <span id="dtInnerSizeEN" class="detail-row-text"></span>
+            </div>
+        </div>
+        <div class="detail-section">
+            <span class="detail-label">インナー数 / Inner quantity per carton</span>
+            <div class="detail-value-box"><span id="dtQuantity" class="detail-row-text"></span></div>
+        </div>
+        <div class="detail-section">
+            <span class="detail-label">インナーの入れ方 / Inner Box Arrangement</span>
+            <div class="detail-value-box"><span id="dtArrangement" class="detail-row-text"></span></div>
+        </div>
+        <div class="detail-section">
+            <span class="detail-label">カートンサイズ（外寸） / Carton size</span>
+            <div class="detail-value-box">
+                <span id="dtCartonSizeJP" class="detail-row-text"></span>
+                <span id="dtCartonSizeEN" class="detail-row-text"></span>
+            </div>
+        </div>
+        <div class="detail-section">
+            <span class="detail-label">容積 / Volume</span>
+            <div class="detail-value-box"><span id="dtVolume" class="detail-row-text"></span></div>
+        </div>
+        <div class="detail-section" style="margin-bottom:0;">
+            <span class="detail-label">カートンイメージ / Carton image</span>
+            <div class="visual-area-compact">
+                <div id="dtVisualPacking" style="height:140px; display:flex; justify-content:center; align-items:center;"></div>
+            </div>
+        </div>
+        <div class="action-area" id="detailButtons">
+            <button class="save-btn" onclick="shareOrSaveImage()">📷 画像を保存/共有</button>
+            <button class="back-btn" onclick="closeDetail()">戻る</button>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = "packing_tool_settings_v1";
+        let calculatedPatterns = [];
+
+        window.onload = function() { 
+            loadSettings();     
+            updateProductPreview(); 
+        };
+
+        function handleInput() { updateProductPreview(); saveSettings(); }
+
+        function saveSettings() {
+            const rawCode = document.getElementById('productCode').value || "";
+            const settings = {
+                productCode: rawCode.toUpperCase(), 
+                prodW: document.getElementById('prodW').value,
+                prodD: document.getElementById('prodD').value,
+                prodH: document.getElementById('prodH').value,
+                quantity: document.getElementById('quantity').value,
+                margin: document.getElementById('margin').value,
+                maxW: document.getElementById('maxW').value,
+                maxD: document.getElementById('maxD').value,
+                maxH: document.getElementById('maxH').value,
+                minW: document.getElementById('minW').value,
+                minD: document.getElementById('minD').value,
+                minH: document.getElementById('minH').value
+            };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+            const msg = document.getElementById('saveMsg');
+            msg.style.opacity = 1;
+            setTimeout(() => { msg.style.opacity = 0; }, 1500);
+        }
+
+        function loadSettings() {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                const s = JSON.parse(saved);
+                if(s.productCode) document.getElementById('productCode').value = s.productCode;
+                if(s.prodW) document.getElementById('prodW').value = s.prodW;
+                if(s.prodD) document.getElementById('prodD').value = s.prodD;
+                if(s.prodH) document.getElementById('prodH').value = s.prodH;
+                if(s.quantity) document.getElementById('quantity').value = s.quantity;
+                if(s.margin) document.getElementById('margin').value = s.margin;
+                if(s.maxW) document.getElementById('maxW').value = s.maxW;
+                if(s.maxD) document.getElementById('maxD').value = s.maxD;
+                if(s.maxH) document.getElementById('maxH').value = s.maxH;
+                if(s.minW) document.getElementById('minW').value = s.minW;
+                if(s.minD) document.getElementById('minD').value = s.minD;
+                if(s.minH) document.getElementById('minH').value = s.minH;
+            }
+        }
+
+        function updateProductPreview() {
+            const w = Number(document.getElementById('prodW').value) || 10;
+            const d = Number(document.getElementById('prodD').value) || 10;
+            const h = Number(document.getElementById('prodH').value) || 10;
+            const colors = { top: "#b3cde0", front: "#6497b1", right: "#005b96" };
+            document.getElementById('prodSvgContainer').innerHTML = createBoxSvg(w, d, h, colors, null);
+        }
+
+        function calculatePatterns() {
+            const pW = Number(document.getElementById('prodW').value);
+            const pD = Number(document.getElementById('prodD').value);
+            const pH = Number(document.getElementById('prodH').value);
+            const qty = Number(document.getElementById('quantity').value);
+            const margin = Number(document.getElementById('margin').value) || 0;
+            const maxW = Number(document.getElementById('maxW').value);
+            const maxD = Number(document.getElementById('maxD').value);
+            const maxH = Number(document.getElementById('maxH').value);
+            const minW = Number(document.getElementById('minW').value);
+            const minD = Number(document.getElementById('minD').value);
+            const minH = Number(document.getElementById('minH').value);
+
+            if(pW <= 0 || pD <= 0 || pH <= 0 || qty <= 0) {
+                alert("全ての値に正の数を入力してください。");
+                return;
+            }
+
+            let orientations = [];
+            orientations.push({ w: pW, d: pD, h: pH, label: "通常向き" });
+            if (pW !== pD) {
+                orientations.push({ w: pD, d: pW, h: pH, label: "90度回転" });
+            }
+
+            let patterns = [];
+            let uniqueKeys = new Set();
+
+            orientations.forEach(item => {
+                for (let x = 1; x <= qty; x++) {
+                    if (qty % x === 0) {
+                        let remainder = qty / x;
+                        for (let y = 1; y <= remainder; y++) {
+                            if (remainder % y === 0) {
+                                let z = remainder / y;
+                                let innerRawW = x * item.w;
+                                let innerRawD = y * item.d;
+                                let innerRawH = z * item.h;
+                                let innerW, innerD, countX, countY;
+                                if (innerRawW <= innerRawD) {
+                                    innerW = innerRawW; innerD = innerRawD; countX = x; countY = y;
+                                } else {
+                                    innerW = innerRawD; innerD = innerRawW; countX = y; countY = x;
+                                }
+                                let outerW = innerW + margin;
+                                let outerD = innerD + margin;
+                                let outerH = innerRawH + margin;
+                                const uniqueKey = `${outerW.toFixed(3)}_${outerD.toFixed(3)}_${outerH.toFixed(3)}`;
+                                if (uniqueKeys.has(uniqueKey)) continue;
+                                uniqueKeys.add(uniqueKey);
+
+                                let isOver = false;
+                                if (outerW > maxW || outerD > maxD || outerH > maxH) isOver = true;
+                                if (outerW < minW || outerD < minD || outerH < minH) isOver = true;
+                                let aspectRatio = outerD / outerW;
+                                let volume = outerW * outerD * outerH;
+                                let dhSum = outerD + outerH;
+
+                                patterns.push({
+                                    id: patterns.length, 
+                                    itemDim: item,
+                                    count: { x: countX, y: countY, z: z },
+                                    dim: { w: outerW, d: outerD, h: outerH }, 
+                                    innerDim: { w: innerW, d: innerD, h: innerRawH },
+                                    isOver: isOver,
+                                    aspectRatio: aspectRatio,
+                                    stability: outerH,
+                                    volume: volume,
+                                    dhSum: dhSum
+                                });
+                            }
+                        }
+                    }
+                }
+            });
+            patterns.sort((a, b) => {
+                if (a.isOver !== b.isOver) return a.isOver ? 1 : -1;
+                const a110 = a.dhSum <= 110;
+                const b110 = b.dhSum <= 110;
+                if (a110 !== b110) return a110 ? -1 : 1; 
+                if (Math.abs(a.aspectRatio - b.aspectRatio) > 0.1) return b.aspectRatio - a.aspectRatio; 
+                return a.stability - b.stability;
+            });
+            calculatedPatterns = patterns;
+            renderResults();
+        }
+
+        function renderResults() {
+            const resultList = document.getElementById("resultList");
+            resultList.innerHTML = "";
+            let validCount = 0;
+            calculatedPatterns.forEach((p) => {
+                let statusTag = p.isOver ? '<span class="tag tag-ng">不可</span>' : '<span class="tag tag-ok">可能</span>';
+                let recTag = (!p.isOver && ++validCount <= 3) ? '<span class="tag tag-rec">推奨</span>' : "";
+                let rotTag = (p.itemDim.label === "90度回転") ? '<span class="tag tag-rot">回転</span>' : '';
+
+                const cartonColors = { top: "#edcca0", front: "#dcb386", right: "#c59b6d" };
+                const cartonSvg = createBoxSvg(p.dim.w, p.dim.d, p.dim.h, cartonColors, null);
+                const gridInfo = { x: p.count.x, y: p.count.y, z: p.count.z };
+                const innerColors = { top: "#e0e0e0", front: "#d0d0d0", right: "#b0b0b0" };
+                const packingSvg = createBoxSvg(p.dim.w, p.dim.d, p.dim.h, innerColors, gridInfo);
+                
+                let wStr = Number.isInteger(p.dim.w) ? p.dim.w : p.dim.w.toFixed(1);
+                let dStr = Number.isInteger(p.dim.d) ? p.dim.d : p.dim.d.toFixed(1);
+                let hStr = Number.isInteger(p.dim.h) ? p.dim.h : p.dim.h.toFixed(1);
+                let dhStr = Number.isInteger(p.dhSum) ? p.dhSum : p.dhSum.toFixed(1);
+                let volStr = Math.round(p.volume).toLocaleString();
+
+                const card = document.createElement("div");
+                card.className = "result-card";
+                card.innerHTML = `
+                    <div class="card-header">
+                        <div>${statusTag} ${recTag} ${rotTag}</div>
+                        <span class="vol-header-text">Vol: <b>${volStr}</b> cm³</span>
+                    </div>
+                    <div class="card-info">
+                        <div class="measure-row">
+                            <span class="measure-label">縦</span><span class="measure-val">${p.count.y}</span>
+                            <span class="measure-x">×</span><span class="measure-label">横</span><span class="measure-val">${p.count.x}</span>
+                            <span class="measure-x">×</span><span class="measure-label">高</span><span class="measure-val">${p.count.z}</span>
+                        </div>
+                        <div class="measure-row">
+                            <span class="measure-label">W</span><span class="measure-val">${wStr}</span>
+                            <span class="measure-x">×</span><span class="measure-label">D</span><span class="measure-val">${dStr}</span>
+                            <span class="measure-x">×</span><span class="measure-label">H</span><span class="measure-val">${hStr}</span>
+                            <span class="measure-unit">cm</span>
+                        </div>
+                        <div class="dh-row">
+                            <span class="dh-tag">D+H: ${dhStr}</span>
+                        </div>
+                    </div>
+                    <div class="card-visuals">
+                        <div class="visual-item"><span class="visual-label">外形</span><div style="height:100px; display:flex; justify-content:center; align-items:center;">${cartonSvg}</div></div>
+                        <div class="visual-item"><span class="visual-label">中身</span><div style="height:100px; display:flex; justify-content:center; align-items:center;">${packingSvg}</div></div>
+                    </div>
+                    <button class="select-btn" onclick="showDetail(${p.id})">これで決定 (詳細表示)</button>
+                `;
+                resultList.appendChild(card);
+            });
+            document.getElementById("summary").innerText = `計算完了: 条件適合 ${validCount} パターン (外寸判定)`;
+        }
+
+        function formatSizeLine(w, d, h, labelW, labelD, labelH) {
+             return `<span class="lbl-sm">${labelW}</span><span class="num-blue">${w}</span><span class="lbl-sm" style="margin:0 4px">×</span>` +
+                    `<span class="lbl-sm">${labelD}</span><span class="num-blue">${d}</span><span class="lbl-sm" style="margin:0 4px">×</span>` +
+                    `<span class="lbl-sm">${labelH}</span><span class="num-blue">${h}</span><span class="unit-sm">(mm)</span>`;
+        }
+
+        function showDetail(id) {
+            const p = calculatedPatterns.find(x => x.id === id);
+            if(!p) return;
+            const code = (document.getElementById('productCode').value || "").toUpperCase() || "(品番なし)";
+            document.getElementById('dtCode').innerText = code;
+            const pW = Math.round(Number(document.getElementById('prodW').value) * 10);
+            const pD = Math.round(Number(document.getElementById('prodD').value) * 10);
+            const pH = Math.round(Number(document.getElementById('prodH').value) * 10);
+            document.getElementById('dtInnerSizeJP').innerHTML = formatSizeLine(pW, pD, pH, "W(幅)", "D(奥)", "H(高)");
+            document.getElementById('dtInnerSizeEN').innerHTML = formatSizeLine(pW, pD, pH, "W", "D", "H");
+            const qty = document.getElementById('quantity').value;
+            document.getElementById('dtQuantity').innerHTML = `<span class="num-blue">${qty}</span> <span class="unit-sm">pcs/ctn</span>`;
+            document.getElementById('dtArrangement').innerHTML = 
+               `<span class="lbl-sm">縦</span><span class="num-blue">${p.count.y}</span><span class="lbl-sm" style="margin:0 3px">×</span>` +
+               `<span class="lbl-sm">横</span><span class="num-blue">${p.count.x}</span><span class="lbl-sm" style="margin:0 3px">×</span>` +
+               `<span class="lbl-sm">高</span><span class="num-blue">${p.count.z}</span>`;
+            const cW = Math.round(p.dim.w * 10);
+            const cD = Math.round(p.dim.d * 10);
+            const cH = Math.round(p.dim.h * 10);
+            document.getElementById('dtCartonSizeJP').innerHTML = formatSizeLine(cW, cD, cH, "W(幅)", "D(奥)", "H(高)");
+            document.getElementById('dtCartonSizeEN').innerHTML = formatSizeLine(cW, cD, cH, "W", "D", "H");
+            const vol_mm3 = Math.round(p.volume * 1000);
+            document.getElementById('dtVolume').innerHTML = `<span class="num-blue">${vol_mm3.toLocaleString()}</span> <span class="unit-sm">mm³</span>`;
+            const innerColors = { top: "#e0e0e0", front: "#d0d0d0", right: "#b0b0b0" };
+            const gridInfo = { x: p.count.x, y: p.count.y, z: p.count.z };
+            let svgP = createBoxSvg(p.dim.w, p.dim.d, p.dim.h, innerColors, gridInfo);
+            svgP = svgP.replace('width="150" height="100"', 'width="260" height="140"');
+            document.getElementById('dtVisualPacking').innerHTML = svgP;
+            window.scrollTo(0,0);
+            document.getElementById('mainView').style.display = 'none';
+            document.getElementById('detailView').style.display = 'block';
+        }
+
+        function closeDetail() {
+            document.getElementById('detailView').style.display = 'none';
+            document.getElementById('mainView').style.display = 'block';
+        }
+
+        function shareOrSaveImage() {
+            const element = document.getElementById("detailView");
+            const btnArea = document.getElementById("detailButtons");
+            btnArea.style.display = "none";
+
+            html2canvas(element, { scale: 2 }).then(canvas => {
+                canvas.toBlob(blob => {
+                    const code = (document.getElementById('productCode').value || "NoCode").toUpperCase();
+                    const now = new Date();
+                    const dateStr = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
+                    const fileName = `${code}_${dateStr}.png`;
+                    const file = new File([blob], fileName, { type: "image/png" });
+
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        navigator.share({
+                            files: [file],
+                            title: '梱包仕様書',
+                            text: '梱包仕様書画像を保存します'
+                        })
+                        .then(() => { btnArea.style.display = "flex"; })
+                        .catch((error) => { 
+                            console.log('Sharing failed', error);
+                            btnArea.style.display = "flex"; 
+                        });
+                    } else {
+                        const link = document.createElement("a");
+                        link.download = fileName;
+                        link.href = canvas.toDataURL("image/png");
+                        link.click();
+                        btnArea.style.display = "flex";
+                    }
+                }, "image/png");
+            }).catch(err => {
+                alert("エラー: " + err);
+                btnArea.style.display = "flex";
+            });
+        }
+
+        function createBoxSvg(w, d, h, colors, grid) {
+            const depthX = d * 0.5;
+            const depthY = d * 0.3;
+            const totalW = w + depthX;
+            const totalH = h + depthY;
+            const front = { tl: { x: 0, y: depthY }, tr: { x: w, y: depthY }, bl: { x: 0, y: h + depthY }, br: { x: w, y: h + depthY } };
+            const back = { tl: { x: depthX, y: 0 }, tr: { x: w + depthX, y: 0 } };
+            const padding = Math.max(totalW, totalH) * 0.1;
+            const viewBoxStr = `${-padding} ${-padding} ${totalW + padding*2} ${totalH + padding*2}`;
+            const strokeW = Math.max(w, h, d) / 100;
+
+            let gridLines = "";
+            if (grid) {
+                const lineStyle = `stroke="#555" stroke-width="${strokeW/2}"`;
+                for(let i=1; i<grid.x; i++) {
+                    let gx = (w / grid.x) * i;
+                    gridLines += `<line x1="${gx}" y1="${front.tl.y}" x2="${gx}" y2="${front.bl.y}" ${lineStyle} /><line x1="${gx}" y1="${front.tl.y}" x2="${gx + depthX}" y2="${back.tl.y}" ${lineStyle} />`;
+                }
+                for(let i=1; i<grid.z; i++) {
+                    let gy = front.tl.y + (h / grid.z) * i;
+                    gridLines += `<line x1="${front.tl.x}" y1="${gy}" x2="${front.tr.x}" y2="${gy}" ${lineStyle} /><line x1="${front.tr.x}" y1="${gy}" x2="${back.tr.x}" y2="${gy - depthY}" ${lineStyle} />`;
+                }
+                for(let i=1; i<grid.y; i++) {
+                    let ratio = i / grid.y; let dx = ratio * depthX; let dy = ratio * depthY;
+                    let sxTop = front.tl.x + dx; let syTop = front.tl.y - dy;
+                    let sxSide = front.tr.x + dx; let sySideTop = front.tr.y - dy;
+                    gridLines += `<line x1="${sxTop}" y1="${syTop}" x2="${sxTop + w}" y2="${syTop}" ${lineStyle} /><line x1="${sxSide}" y1="${sySideTop}" x2="${sxSide}" y2="${sySideTop + h}" ${lineStyle} />`;
+                }
+            }
+            return `<svg viewBox="${viewBoxStr}" width="150" height="100" preserveAspectRatio="xMidYMid meet"><polygon points="${front.tl.x},${front.tl.y} ${front.tr.x},${front.tr.y} ${back.tr.x},${back.tr.y} ${back.tl.x},${back.tl.y}" fill="${colors.top}" stroke="#5d4037" stroke-width="${strokeW}" /><polygon points="${front.tl.x},${front.tl.y} ${front.tr.x},${front.tr.y} ${front.br.x},${front.br.y} ${front.bl.x},${front.bl.y}" fill="${colors.front}" stroke="#5d4037" stroke-width="${strokeW}" /><polygon points="${front.tr.x},${front.tr.y} ${back.tr.x},${back.tr.y} ${back.tr.x},${back.tr.y + h} ${front.br.x},${front.br.y}" fill="${colors.right}" stroke="#5d4037" stroke-width="${strokeW}" />${gridLines}</svg>`;
+        }
+    </script>
+</body>
+</html>
